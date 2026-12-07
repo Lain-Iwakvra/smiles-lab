@@ -1,0 +1,11 @@
+# Environnement Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Tests
+.pytest_cache/
+
+# Divers
+.DS_Store
+*.log

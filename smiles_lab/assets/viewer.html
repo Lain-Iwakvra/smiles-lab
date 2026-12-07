@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Viewer 3D</title>
+<style>
+  :root {
+    --bg: #0f1116;
+    --panel: rgba(30, 34, 44, 0.82);
+    --border: rgba(255, 255, 255, 0.10);
+    --text: #e6e9f0;
+    --accent: #5b9dff;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+  }
+  #viewer { position: absolute; inset: 0; }
+
+  #placeholder {
+    position: absolute; inset: 0; display: flex;
+    align-items: center; justify-content: center;
+    text-align: center; padding: 2rem;
+    color: #7c8394; font-size: 15px; letter-spacing: .2px;
+    pointer-events: none; z-index: 5;
+  }
+
+  #toolbar {
+    position: absolute; top: 10px; left: 10px; z-index: 10;
+    display: flex; gap: 6px; padding: 6px;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; backdrop-filter: blur(8px);
+  }
+  #toolbar button {
+    appearance: none; border: 1px solid transparent;
+    background: transparent; color: var(--text);
+    padding: 6px 10px; border-radius: 7px; cursor: pointer;
+    font-size: 12.5px; font-weight: 500; transition: background .12s, border-color .12s;
+  }
+  #toolbar button:hover { background: rgba(91, 157, 255, .16); }
+  #toolbar button.active {
+    background: rgba(91, 157, 255, .22);
+    border-color: rgba(91, 157, 255, .55);
+  }
+  #toolbar .sep { width: 1px; background: var(--border); margin: 2px 2px; }
+</style>
+<script src="3Dmol-min.js"></script>
+</head>
+<body>
+  <div id="viewer"></div>
+
+  <div id="placeholder">Aucune molécule — saisissez un SMILES puis cliquez sur « Générer ».</div>
+
+  <div id="toolbar" style="display:none">
+    <button data-style="ballstick" class="active" title="Boules et bâtons">Boules‑bâtons</button>
+    <button data-style="stick" title="Bâtons">Bâtons</button>
+    <button data-style="sphere" title="Sphères (espace rempli)">Sphères</button>
+    <div class="sep"></div>
+    <button id="reset-btn" title="Recentrer la molécule">Recentrer</button>
+  </div>
+
+<script>
+  let viewer = null;
+  let viewerFailed = false;
+  let currentStyle = "ballstick";
+  const WEBGL_ERROR =
+    "Rendu 3D indisponible : WebGL n'a pas pu être initialisé sur ce système.";
+
+  // Certains systèmes n'exposent pas WebGL à QtWebEngine. On crée le viewer
+  // paresseusement et on reste robuste si l'initialisation échoue.
+  function ensureViewer() {
+    if (viewer) return viewer;
+    if (viewerFailed) return null;
+    try {
+      viewer = $3Dmol.createViewer("viewer", {
+        backgroundColor: "#0f1116",
+        antialias: true
+      });
+    } catch (e) {
+      viewerFailed = true;
+      console.error("Initialisation du viewer 3D impossible :", e);
+    }
+    return viewer;
+  }
+
+  function styleFor(name) {
+    if (name === "stick") {
+      return { stick: { radius: 0.16, colorscheme: "Jmol" } };
+    }
+    if (name === "sphere") {
+      return { sphere: { scale: 0.92, colorscheme: "Jmol" } };
+    }
+    return {
+      stick: { radius: 0.13, colorscheme: "Jmol" },
+      sphere: { scale: 0.28, colorscheme: "Jmol" }
+    };
+  }
+
+  function applyStyle() {
+    if (!viewer) return;
+    viewer.setStyle({}, styleFor(currentStyle));
+    viewer.render();
+  }
+
+  function setPlaceholder(text) {
+    const p = document.getElementById("placeholder");
+    if (text) {
+      p.textContent = text;
+      p.style.display = "flex";
+    } else {
+      p.style.display = "none";
+    }
+  }
+
+  // Appelée depuis Python avec le bloc MOL/SDF de la molécule.
+  window.loadMolecule = function (molblock) {
+    const v = ensureViewer();
+    if (!v) {
+      setPlaceholder(WEBGL_ERROR);
+      return -1;
+    }
+    v.removeAllModels();
+    v.removeAllShapes();
+    v.removeAllLabels();
+    v.addModel(molblock, "sdf");
+    applyStyle();
+    v.zoomTo();
+    v.render();
+    setPlaceholder(null);
+    document.getElementById("toolbar").style.display = "flex";
+    return v.getModel().selectedAtoms({}).length;
+  };
+
+  window.clearMolecule = function () {
+    const v = ensureViewer();
+    if (!v) return;
+    v.removeAllModels();
+    v.removeAllShapes();
+    v.removeAllLabels();
+    v.render();
+    document.getElementById("toolbar").style.display = "none";
+    setPlaceholder("Aucune molécule — saisissez un SMILES puis cliquez sur « Générer ».");
+  };
+
+  window.setPlaceholderText = function (text) {
+    setPlaceholder(text);
+  };
+
+  document.querySelectorAll("#toolbar button[data-style]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      currentStyle = btn.dataset.style;
+      document.querySelectorAll("#toolbar button[data-style]").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      applyStyle();
+    });
+  });
+
+  document.getElementById("reset-btn").addEventListener("click", function () {
+    if (!viewer) return;
+    viewer.zoomTo();
+    viewer.render();
+  });
+</script>
+</body>
+</html>
